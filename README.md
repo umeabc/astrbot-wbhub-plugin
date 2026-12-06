@@ -4,7 +4,7 @@ AstrBot 插件：在任意 AstrBot 消息平台（QQ 与 Telegram 等）发一�
 
 纯文本输出，不依赖文转图服务，不需要模型参与。
 
-当前版本：**v1.3.16**。契约同步至 Hub **v2.4.4**（v2.3.5 起的 9 个正式版）：`/usage/analytics`、`/accounts`、`/codearts/accounts`、`/updates` 与登录/退出契约均未变，**无功能改动**；本版只是把兼容基线、复核结论和新字段说明写进文档。持续保留：持久封禁显示「已封禁，需手动启用」（详细与宽区间视图均显示，兼容旧版风控倒计时）。`/wb 1` 改为**最近 24 小时滚动窗口**（不再是「今天 00:00 起」），与默认的当日视图彻底区分；CodeArts（`hw`）恢复显示已消耗积分。渠道选择见 v1.3.8：`/wb cn`、`/wb int`、`/wb hw`、`/wb all`；单独 `/wb all` 表示全渠道当日，国内版全部时间请用 `/wb cn all`。
+当前版本：**v1.3.15**。契约同步至 Hub **v2.4.4**（v2.3.5 起的 9 个正式版）：`/usage/analytics`、`/accounts`、`/codearts/accounts`、`/updates` 与登录/退出契约均未变，**无功能改动**；本版只是把兼容基线、复核结论和新字段说明写进文档。持续保留：持久封禁显示「已封禁，需手动启用」（详细与宽区间视图均显示，兼容旧版风控倒计时）。`/wb 1` 改为**最近 24 小时滚动窗口**（不再是「今天 00:00 起」），与默认的当日视图彻底区分；CodeArts（`hw`）恢复显示已消耗积分。渠道选择见 v1.3.8：`/wb cn`、`/wb int`、`/wb hw`、`/wb all`；单独 `/wb all` 表示全渠道当日，国内版全部时间请用 `/wb cn all`。
 
 - 仓库：<https://github.com/umeabc/astrbot-wbhub-plugin>
 - 数据来源：WorkBuddy Hub 的 `/panel/login` + `/usage/analytics` + `/accounts` / `/codearts/accounts`（`X-Panel-Token` 认证）
