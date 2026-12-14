@@ -22,13 +22,15 @@ from conftest import StubHub, make_account, make_analytics, make_model, make_sta
 from test_ranges import FakeEvent, TZ, make_plugin, run, text_of, wire
 
 
-CHANNELS = ("cn", "int", "hw", "all")
+CHANNELS = ("cn", "int", "hw", "rc", "all")
 RANGES = ("", "0", "1", "3", "7", "30", "week", "month", "all")
-REALMS = {"cn": "cn", "int": "intl", "hw": "codearts", "all": "all"}
+REALMS = {"cn": "cn", "int": "intl", "hw": "codearts", "rc": "raccoon",
+          "all": "all"}
 TITLES = {
     "cn": "WorkBuddy",
     "int": "WorkBuddy 国际版",
     "hw": "CodeArts",
+    "rc": "商汤小浣熊",
     "all": "WorkBuddy 全渠道",
 }
 
@@ -80,7 +82,7 @@ def channel_payload(realm: str):
     model fold omits billed errors. The cumulative summary is also independent
     of the account all_time rows, which are zero in this fixture.
     """
-    values = {"cn": 1111, "intl": 2222, "codearts": 3333}
+    values = {"cn": 1111, "intl": 2222, "codearts": 3333, "raccoon": 4444}
     realms = tuple(values) if realm == "all" else (realm,)
     accounts = [
         make_account(f"{key}-account", f"{key} user", key,
@@ -120,6 +122,14 @@ class ChannelHub(StubHub):
             "disabled": False, "credits": {"remain": 12},
         }]}
         self.codearts_status = 200
+        # v2.6.1 /raccoon/accounts: same envelope shape, snake_case rows.
+        self.raccoon_calls = []
+        self.raccoon_body = {"provider": "raccoon", "accounts": [{
+            "uid": "raccoon-account", "nickname": "rc user",
+            "disabled": False, "needs_relogin": False,
+            "credits": {"remain": 8, "daily": 8, "unit": "积分"},
+        }]}
+        self.raccoon_status = 200
 
     async def start(self):
         app = web.Application()
@@ -127,6 +137,7 @@ class ChannelHub(StubHub):
         app.router.add_get("/usage/analytics", self._analytics)
         app.router.add_get("/accounts", self._accounts)
         app.router.add_get("/codearts/accounts", self._codearts_accounts)
+        app.router.add_get("/raccoon/accounts", self._raccoon_accounts)
         app.router.add_get("/updates", self._updates)
         app.router.add_post("/updates/check", self._updates_check)
         self._runner = web.AppRunner(app)
@@ -145,6 +156,13 @@ class ChannelHub(StubHub):
         if request.headers.get("X-Panel-Token") not in self.valid_tokens:
             return web.json_response({"ok": False}, status=401)
         return web.json_response(self.codearts_body, status=self.codearts_status,
+                                 headers={"Date": self.accounts_date})
+
+    async def _raccoon_accounts(self, request):
+        self.raccoon_calls.append({"token": request.headers.get("X-Panel-Token")})
+        if request.headers.get("X-Panel-Token") not in self.valid_tokens:
+            return web.json_response({"ok": False}, status=401)
+        return web.json_response(self.raccoon_body, status=self.raccoon_status,
                                  headers={"Date": self.accounts_date})
 
 
@@ -181,8 +199,10 @@ class TestChannelRequests:
         label = "当日" if spec.is_default else spec.label
         assert text.splitlines()[0] == f"{TITLES[channel]} {label}用量"
         assert ("累计消耗 Token：99,999" in text) is spec.is_detailed
-        assert len(channel_hub.accounts_calls) == (0 if channel == "hw" else 1)
+        standalone = channel in ("hw", "rc")
+        assert len(channel_hub.accounts_calls) == (0 if standalone else 1)
         assert len(channel_hub.codearts_calls) == (1 if channel == "hw" else 0)
+        assert len(channel_hub.raccoon_calls) == (1 if channel == "rc" else 0)
 
     @pytest.mark.parametrize("channel", CHANNELS)
     async def test_command_routes_to_the_selected_channel(self, channel_hub, session, channel):
@@ -316,8 +336,8 @@ class TestChannelRequests:
         plugin = channel_plugin(channel_hub, session)
         report = await plugin._get_report(channel_hub.when, parse_range_arg(token), channel="all")
         text = format_report(report)
-        assert "Token：6,666" in text
-        assert "shared-model：6,600 Token" in text
+        assert "Token：11,110" in text
+        assert "shared-model：11,044 Token" in text
         assert text.count("shared-model：") == 1
         assert "账号" not in text and "积分" not in text
         assert "剩余" not in text and "已删除" not in text
@@ -326,13 +346,14 @@ class TestChannelRequests:
         # One inexpensive ordinary pool call preserves the existing Hub Date
         # clock correction. No per-channel analytics fan-out is introduced.
         assert len(channel_hub.accounts_calls) == 1
-        assert channel_hub.codearts_calls == []
+        assert channel_hub.codearts_calls == [] and channel_hub.raccoon_calls == []
 
     async def test_all_does_not_depend_on_pool_endpoint_availability(self, channel_hub, session):
         channel_hub.accounts_status = channel_hub.codearts_status = 503
+        channel_hub.raccoon_status = 503
         plugin = channel_plugin(channel_hub, session)
         text = text_of(await run(plugin, "/wb all"))
-        assert "Token：6,666" in text
+        assert "Token：11,110" in text
         assert "警告" not in text
         assert len(channel_hub.accounts_calls) == 1
         assert channel_hub.codearts_calls == []
@@ -355,6 +376,7 @@ class TestChannelRequests:
         self, channel_hub, session, channel
     ):
         channel_hub.accounts_status = channel_hub.codearts_status = 503
+        channel_hub.raccoon_status = 503
         plugin = channel_plugin(channel_hub, session)
         spec = parse_range_arg("7")
         report = await plugin._get_report(
@@ -414,17 +436,20 @@ class TestChannelCommandGuards:
         assert text.startswith("参数错误") and "/wb help" in text
         assert "\u0007" not in text
         assert event.stopped
-        assert channel_hub.analytics_calls == channel_hub.accounts_calls == channel_hub.codearts_calls == []
+        assert (channel_hub.analytics_calls == channel_hub.accounts_calls
+                == channel_hub.codearts_calls == channel_hub.raccoon_calls == [])
 
     async def test_help_describes_channels_ranges_and_examples_without_network(
         self, channel_hub, session
     ):
         plugin = channel_plugin(channel_hub, session)
         text = text_of(await run(plugin, "/wb help"))
-        for expected in ("渠道", "国内", "国际", "CodeArts", "全渠道", "/wb cn", "/wb int", "/wb hw", "/wb all"):
+        for expected in ("渠道", "国内", "国际", "CodeArts", "小浣熊", "全渠道",
+                         "/wb cn", "/wb int", "/wb hw", "/wb rc", "/wb all"):
             assert expected in text
         assert "/wb cn 0" in text and "/wb cn all" in text
-        assert channel_hub.analytics_calls == channel_hub.accounts_calls == channel_hub.codearts_calls == []
+        assert (channel_hub.analytics_calls == channel_hub.accounts_calls
+                == channel_hub.codearts_calls == channel_hub.raccoon_calls == [])
 
     @pytest.mark.parametrize("channel", CHANNELS)
     async def test_channel_commands_keep_permission_gate(self, channel_hub, session, channel):
@@ -433,7 +458,8 @@ class TestChannelCommandGuards:
         text = text_of([message async for message in plugin.wb(event)])
         assert text.startswith("无权查询 WorkBuddy 用量")
         assert event.stopped
-        assert channel_hub.analytics_calls == channel_hub.accounts_calls == channel_hub.codearts_calls == []
+        assert (channel_hub.analytics_calls == channel_hub.accounts_calls
+                == channel_hub.codearts_calls == channel_hub.raccoon_calls == [])
 
     async def test_channels_share_sender_cooldown_and_local_replies_do_not_consume_it(
         self, channel_hub, session

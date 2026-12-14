@@ -180,7 +180,30 @@ def parse_range_arg(token: str) -> RangeSpec:
     return spec
 
 
-CHANNEL_REALMS = {"cn": "cn", "int": "intl", "hw": "codearts", "all": "all"}
+# Channel token -> the Hub realm its usage rows carry. "all" is not a realm:
+# realm_scope("all") disables the filter server-side, so /wb all covers every
+# pool the Hub has — cn, intl, codearts and (since v2.5.0) raccoon — including
+# pools added later. Never sum per-channel queries to build it.
+CHANNEL_REALMS = {"cn": "cn", "int": "intl", "hw": "codearts", "rc": "raccoon",
+                  "all": "all"}
+
+# Spelling tolerated on input but normalised to the short token.
+CHANNEL_ALIASES = {"raccoon": "rc"}
+
+CHANNEL_TITLES = {
+    "cn": "WorkBuddy",
+    "int": "WorkBuddy 国际版",
+    "hw": "CodeArts",
+    "rc": "商汤小浣熊",
+    "all": "WorkBuddy 全渠道",
+}
+
+# Pools whose usage rows carry no per-request credit figure. CodeArts only
+# started recording one in v2.1.2 (it settles the cumulative-credit delta), but
+# Raccoon (v2.6.1) still writes credit=0 for every row — printing that as
+# "已消耗 0 积分" would state a fact the upstream never measured. These reports
+# print tokens only; the BALANCE still comes from the pool's own roster.
+TOKEN_ONLY_CHANNELS = frozenset({"rc"})
 
 
 def parse_channel_args(args: list[str]) -> tuple[str, RangeSpec]:
@@ -191,9 +214,11 @@ def parse_channel_args(args: list[str]) -> tuple[str, RangeSpec]:
     """
     channel = "cn"
     remaining = args
-    if args and args[0].lower() in CHANNEL_REALMS:
-        channel = args[0].lower()
-        remaining = args[1:]
+    if args:
+        token = CHANNEL_ALIASES.get(args[0].lower(), args[0].lower())
+        if token in CHANNEL_REALMS:
+            channel = token
+            remaining = args[1:]
     if len(remaining) > 1:
         raise BadRange(" ".join(args))
     return channel, parse_range_arg(remaining[0] if remaining else "")
@@ -243,6 +268,7 @@ def aggregate(
     range_end: datetime | None = None,
     detailed: bool = True,
     channel: str = "cn",
+    credits_reported: bool = True,
 ) -> DailyReport:
     """Build a DailyReport from a validated analytics payload.
 
@@ -410,6 +436,7 @@ def aggregate(
         available_credits=available_credits,
         detailed=detailed,
         channel=channel,
+        credits_reported=credits_reported,
     )
 
 
@@ -515,9 +542,11 @@ def status_segments(
         t = _fmt_rel_time(0, base, tz)  # deadline within the current second
     if t is not None:
         segments.append(f"冷却，{t} 恢复")
-    elif include_live_state and account.get("realm") == "codearts" and account.get("cooling") is True:
-        # CodeArts `until` is a wall time without a timezone. Its explicit
-        # cooling flag is usable, but inventing a recovery instant is not.
+    elif (include_live_state and account.get("realm") in ("codearts", "raccoon")
+          and account.get("cooling") is True):
+        # CodeArts and Raccoon both send `until` as a wall time without a
+        # timezone. Their explicit cooling flag is usable, but inventing a
+        # recovery instant from a zone-less string is not.
         segments.append("冷却")
     # 7. modelCooldowns entries → {model}被429，{t} 恢复, or with cappedAt:
     #    {model}额度用满，{t} 恢复 (time from expiresAt, ABSOLUTE epoch)
@@ -637,7 +666,7 @@ def merge_accounts_roster(
         for row in report_accounts:
             if row.uid.strip().lower() in _PLACEHOLDER_UIDS or row.uid in pool_uids:
                 marked.append(row)
-            elif row.credits == 0 and (channel != "hw" or row.tokens == 0):
+            elif row.credits == 0 and (channel not in ("hw", "rc") or row.tokens == 0):
                 # Deleted AND nothing consumed in this window: no information
                 # to show. CodeArts may return only tokens, without credit;
                 # retain those rows while keeping the WorkBuddy template.
@@ -740,13 +769,14 @@ def format_report(report: DailyReport) -> str:
                 else "使用模型统计：区间内暂无用量"
             )
         return "\n".join(lines)
-    title = {"cn": "WorkBuddy", "int": "WorkBuddy 国际版", "hw": "CodeArts"}[report.channel]
+    title = CHANNEL_TITLES[report.channel]
     lines = [
         f"{title} {label}用量",
         _window_line(report) if report.range_label else report.day.isoformat(),
         f"{label}已消耗 Token：{report.total_tokens:,}",
     ]
-    lines.append(f"{label}已消耗积分：{format_credit(report.total_credits)}")
+    if report.credits_reported:
+        lines.append(f"{label}已消耗积分：{format_credit(report.total_credits)}")
     if not report.range_label or report.detailed:
         lines.extend((all_time_line, available_line))
     if report.accounts:
@@ -763,26 +793,38 @@ def format_report(report: DailyReport) -> str:
                 tail = f"，剩余 {remain} 积分"
             else:
                 tail = ""
-            if report.channel == "hw":
+            if not report.credits_reported:
+                # The pool records tokens only; the balance below is real.
+                consumed = f"{a.tokens:,} Token"
+            elif report.channel == "hw":
                 consumed = f"{a.tokens:,} Token / {format_credit(a.credits)} 积分"
             else:
                 consumed = f"{format_credit(a.credits)} 积分"
             lines.append(f"{a.uid[:8]}{realm}{status}：已消耗 {consumed}{tail}")
     else:
         lines.append("账号：无账号")
-    if report.excluded_tokens != 0 or report.excluded_credits != 0:
-        lines.append(
-            f"未归属消耗：{format_credit(report.excluded_credits)} 积分 / "
-            f"{report.excluded_tokens:,} Token"
-        )
+    if report.excluded_tokens != 0 or (
+        report.credits_reported and report.excluded_credits != 0
+    ):
+        if report.credits_reported:
+            lines.append(
+                f"未归属消耗：{format_credit(report.excluded_credits)} 积分 / "
+                f"{report.excluded_tokens:,} Token"
+            )
+        else:
+            lines.append(f"未归属消耗：{report.excluded_tokens:,} Token")
     if report.models:
         lines.append("使用模型统计：")
         for m in report.models:
             # Tokens and credits side by side: the credit figure alone hides
             # how much traffic produced it (cache hits and cheap models).
-            lines.append(
-                f"{m.model}：{m.tokens:,} Token / {format_credit(m.credits)} 积分"
-            )
+            # A pool that records no credit reports tokens alone.
+            if report.credits_reported:
+                lines.append(
+                    f"{m.model}：{m.tokens:,} Token / {format_credit(m.credits)} 积分"
+                )
+            else:
+                lines.append(f"{m.model}：{m.tokens:,} Token")
     else:
         lines.append(
             "使用模型统计：今日暂无用量"

@@ -4,10 +4,10 @@ AstrBot 插件：在任意 AstrBot 消息平台（QQ 与 Telegram 等）发一�
 
 纯文本输出，不依赖文转图服务，不需要模型参与。
 
-当前版本：**v1.3.15**。契约同步至 Hub **v2.6.1**（v2.4.4 起的 7 个正式版，含 v2.6.0 的 SQLite 账本与新增小浣熊出口）：`/usage/analytics`、`/accounts`、`/codearts/accounts`、`/updates` 与登录/退出契约均未变，**无功能改动**；本版只是把兼容基线、复核结论和新字段说明写进文档。持续保留：持久封禁显示「已封禁，需手动启用」（详细与宽区间视图均显示，兼容旧版风控倒计时）。`/wb 1` 改为**最近 24 小时滚动窗口**（不再是「今天 00:00 起」），与默认的当日视图彻底区分；CodeArts（`hw`）恢复显示已消耗积分。渠道选择见 v1.3.8：`/wb cn`、`/wb int`、`/wb hw`、`/wb all`；单独 `/wb all` 表示全渠道当日，国内版全部时间请用 `/wb cn all`。
+当前版本：**v1.4.0**。新增 **`/wb rc`**（商汤小浣熊 / Raccoon）渠道，支持与其它渠道相同的区间参数，也可写 `/wb raccoon`；`/wb all` 的全渠道合计因此包含小浣熊（只发一次 `realm=all` 查询，不是分渠道相加）。小浣熊的 usage 行只记 Token、不记每请求积分，所以 `rc` 报表按 Token 出账，余额与「可用积分」照常显示。契约基线为 Hub **v2.6.1**；其余历史特性：持久封禁显示「已封禁，需手动启用」、`/wb 1` 为最近 24 小时滚动窗口、CodeArts（`hw`）显示已消耗积分。渠道选择见 v1.3.8；单独 `/wb all` 表示全渠道当日，国内版全部时间用 `/wb cn all`。
 
 - 仓库：<https://github.com/umeabc/astrbot-wbhub-plugin>
-- 数据来源：WorkBuddy Hub 的 `/panel/login` + `/usage/analytics` + `/accounts` / `/codearts/accounts`（`X-Panel-Token` 认证）
+- 数据来源：WorkBuddy Hub 的 `/panel/login` + `/usage/analytics` + `/accounts` / `/codearts/accounts` / `/raccoon/accounts`（`X-Panel-Token` 认证）
 
 > 非官方插件，与 WorkBuddy / CodeBuddy 官方无关。上游网关项目见 [niyouqianma/workbuddy2api-hub](https://github.com/niyouqianma/workbuddy2api-hub)，接口契约以该项目源码为准。
 
@@ -17,7 +17,7 @@ AstrBot 插件：在任意 AstrBot 消息平台（QQ 与 Telegram 等）发一�
 
 | 能力 | 说明 |
 | --- | --- |
-| `/wb [渠道] [参数]` | 输出用量报表（渠道 `cn`/`int`/`hw`/`all`，默认 `cn`；不填参数为当日，`0` 同默认、`1` 最近 24 小时、`3`/`7`/`30` 近 N 天、`week`/`month`/`all` 选区间，`help` 看帮助）。一次一条，过长则分页 |
+| `/wb [渠道] [参数]` | 输出用量报表（渠道 `cn`/`int`/`hw`/`rc`/`all`，默认 `cn`；不填参数为当日，`0` 同默认、`1` 最近 24 小时、`3`/`7`/`30` 近 N 天、`week`/`month`/`all` 选区间，`help` 看帮助）。一次一条，过长则分页 |
 | `/wbdiag` | 自诊断：打印插件看到的适配器、发送者 ID、群 ID、是否管理员、判定结果。**不受白名单限制**，被拒绝的人也能用它排查 |
 | 账号状态 | 熔断 / 降级 / 冷却 / 单模型 429 / 额度用满 / 风控限制 / 凭证过期 / 停单 / 已禁用模型 / 连续失败，正常账号不显示任何多余字符 |
 | 分页 | 账号或模型很多时按行分页成多条消息（`[WorkBuddy i/N]`），**不截断任何一条** |
@@ -80,15 +80,18 @@ tzdata>=2024.1
 | `cn` | WorkBuddy 国内版账号与使用情况 | `/wb cn`、`/wb cn 0`、`/wb cn 7` |
 | `int` | WorkBuddy 国际版账号与使用情况 | `/wb int`、`/wb int 1`、`/wb int week` |
 | `hw` | CodeArts 账号与使用情况 | `/wb hw`、`/wb hw 3`、`/wb hw month` |
-| `all` | 全渠道 Token 总数、各模型 Token 数；仅不填参数、`0`、`1` 时增加累计使用 Token | `/wb all`、`/wb all 30`、`/wb all all` |
+| `rc` | 商汤小浣熊（Raccoon）账号与使用情况；也接受 `raccoon` | `/wb rc`、`/wb rc 1`、`/wb rc 7` |
+| `all` | 全渠道（cn + int + hw + rc）Token 总数、各模型 Token 数；仅不填参数、`0`、`1` 时增加累计使用 Token | `/wb all`、`/wb all 30`、`/wb all all` |
 
-四种渠道都支持下表中的区间参数。`/wb 0` 与 `/wb cn 0`、`/wb 7` 与 `/wb cn 7` 完全等价；国内版沿用 `WorkBuddy` 报表标题，国际版、CodeArts、全渠道分别使用 `WorkBuddy 国际版`、`CodeArts`、`WorkBuddy 全渠道`。
+五种渠道都支持下表中的区间参数。`/wb 0` 与 `/wb cn 0`、`/wb 7` 与 `/wb cn 7` 完全等价；国内版沿用 `WorkBuddy` 报表标题，国际版、CodeArts、商汤小浣熊、全渠道分别使用 `WorkBuddy 国际版`、`CodeArts`、`商汤小浣熊`、`WorkBuddy 全渠道`。
 
 **`/wb all` 优先解释为渠道选择，即全渠道当日。** 旧版用它查询全部时间的写法需改成 `/wb cn all`；全渠道全部时间用 `/wb all all`。`/wb help` 可查看渠道说明和示例。
 
-全渠道报表不显示积分、账号明细、余额或账号状态；需要这些信息时，分别查询 `cn`、`int`、`hw`。渠道选择不新增配置项，也不改变权限、冷却和分页规则。
+全渠道报表不显示积分、账号明细、余额或账号状态；需要这些信息时，分别查询 `cn`、`int`、`hw`、`rc`。渠道选择不新增配置项，也不改变权限、冷却和分页规则。
 
-> Hub **v2.5.0** 起新增第四出口「小浣熊 / Raccoon」（`realm="raccoon"`，默认关闭）。它有自己的账号池与 `/raccoon/accounts`，**不在 `/accounts?realm=all` 里**，所以 `cn` / `int` 的账号、余额与已删除判定不受影响；启用后它的用量会计入 `/wb all`（全渠道）的 Token 合计与模型列表，因为该视图不过滤 `realm`。目前没有 `/wb raccoon` 渠道。
+**`/wb all` 只发一次 `realm=all` 查询**，由 Hub 侧关闭 realm 过滤后再折叠，因此天然覆盖当时存在的每个出口（含 v2.5.0 才加入的小浣熊，以及以后新增的出口），**不是**把几个渠道分别查询再相加。各渠道单独查询时按 `realm=cn/intl/codearts/raccoon` 精确过滤，互不串号。
+
+> **商汤小浣熊（`rc`）**：Hub **v2.5.0** 起新增的第四出口（`realm="raccoon"`，默认关闭），有独立账号池与 `/raccoon/accounts`，**不在 `/accounts?realm=all` 里**，所以 `cn` / `int` 的账号、余额与已删除判定不受影响。它的 usage 行**只记 Token、不记每请求积分**（Hub v2.6.1 里只有 CodeArts 实现了 `finish_credit_sample` 的积分结算），因此 `rc` 报表按 Token 出账：不打印「已消耗积分」，账号行是 `已消耗 A Token，剩余 B 积分`，模型行是 `X Token`；余额与「可用积分」照常显示，因为账号池本身报告 `credits.remain`。
 
 CodeArts 自 Hub **v2.1.2** 起会记录请求积分，插件恢复显示「已消耗积分：X」、账号行「已消耗 A Token / B 积分，剩余 C 积分」与模型行「X Token / Y 积分」；宽区间显示消耗积分但不显示当前余额。旧版 Hub（≤v2.1.1）的 `credit=0` 仍显示为 0；接口没有可靠的区间记录能力标记，无法区分历史未记录与真实零消耗，因此不作启发式判断。已删除但窗口内有 Token 消耗的账号仍保留，`cn`、`int` 账号模板不变。
 
@@ -281,7 +284,7 @@ python -m pytest tests -q
   - **v2.3.5 → v2.4.4（本次同步，无代码改动）**：下载官方 tag `v2.3.5` / `v2.4.4` 源码对照。`_new_analytics_stat()` / `_get_usage_analytics()` / `compute_usage_analytics()` / `range_window()` **逐字节相同**，Stat 仍是原来那 15 个计数字段，`models[]` 的 `credit_sample_*` 照旧写入（插件忽略）。`account_views()` / `_get_accounts()` / `_get_codearts_accounts()` / `CodeArtsAccount.view()` / `_get_updates()` / `wb_updates.py` **均未变**。`Account.public()` 只**新增**一个字段 `reserveCreditsOverride`（v2.4.2 的单账号保留积分覆盖），插件不读取；`reserveBlocked` 由网关侧 `apply_reserve_credits()` 按覆盖值算好后下发，插件照常显示。
   - **v2.4.4 → v2.6.1（本次同步，无代码改动）**：下载官方 tag `v2.4.4` / `v2.6.1` 源码逐函数对照。`_new_analytics_stat()` / `range_window()` / `row_matches_realm()` / `realm_scope()` / `_analytics_row_values()` / `_finalize_analytics_stat()` / `_enrich_accounts_from_pool()` / `account_views()` / `_get_accounts()` / `_get_codearts_accounts()` / `CodeArtsAccount.view()` / `_get_updates()` / `_route_update_check()` / `Account._throttle_snapshot()` **逐字节相同**。`/usage/analytics` 的载荷仍是 `{window, realm, usd_cny, summary{window,all_time}, accounts[], models[], keys[]}`，Stat 仍是那 15 个计数字段。
   - **v2.6.0 换成 SQLite 主账本 + 小时/每日汇总，但没有改接口契约**：`compute_usage_analytics()` 改为把「统计设置快照」并入缓存键（`_analytics_scope()` 多一个 `stats` 参数），`_feed_analytics()` / `_bump_analytics_models()` 多一个计数参数（汇总桶一行代表 N 条），`_compute_usage_analytics_uncached()` 拆出 `_finish_analytics()`。这些只影响网关内部的取数与缓存，**返回的 JSON 结构、字段名、数值口径不变**。窗口精度也没有退化：`_analytics_window()` 优先用日桶/小时桶，但只在端点落在桶格点上时启用，闭窗口边界另有「整秒边沿账」（`_closed_window_edge_ok()`），否则回退整段扫描；插件的 `/wb 1`（滚动 24 小时，起点不在整点）与 `/wb 3/7/30`（本地零点）都按精确窗口取数。
-  - **v2.6.0 新增第四出口「小浣熊 / Raccoon」**（`realm="raccoon"`，默认关闭）：它有自己的账号池与 `/raccoon/accounts` 接口，**不出现在 `/accounts?realm=all` 里**，所以 `cn` / `int` 渠道的账号列表、余额合计、已删除判定都不受影响；`hw` 仍走 `/codearts/accounts`。由 `realm_scope("all")` 不做过滤，`raccoon` 一旦启用，其用量会进入插件 `/wb all`（全渠道）的 Token 合计与模型列表——这与「全渠道」语义一致。目前**没有** `/wb raccoon` 渠道；需要的话可以按 `hw` 的方式接 `/raccoon/accounts` 再加一个。
+  - **v2.6.0 新增第四出口「小浣熊 / Raccoon」**（`realm="raccoon"`，默认关闭）：它有自己的账号池与 `/raccoon/accounts` 接口，**不出现在 `/accounts?realm=all` 里**，所以 `cn` / `int` 渠道的账号列表、余额合计、已删除判定都不受影响；`hw` 仍走 `/codearts/accounts`。由 `realm_scope("all")` 不做过滤，`raccoon` 一旦启用，其用量就会进入插件 `/wb all`（全渠道）的 Token 合计与模型列表——这与「全渠道」语义一致。v1.4.0 已按 `hw` 的方式接入 `/raccoon/accounts`，新增独立的 `/wb rc` 渠道。
   - `Account.public()` 只**新增** `lastAuthError` / `lastAuthErrorAt`（v2.5.1 / v2.6.1 的 401 刷新诊断，插件不读取），渲染字段全部保留；`/accounts` 顶层仍是 `{accounts, storage, usable, text_ready, media_ready}`。`wb_updates.py` 仅把出站代理换成 `wb_socks5.build_opener()`，`status()` 字段不变。
   - **本区间其余变更均在本插件不消费的层面**：v2.4.5 的跨出口模型翻译 / 图片格式转换 / CodeArts 5xx 透传 / 余额保护豁免免费模型、v2.5.0～v2.5.4 的小浣熊出口与其管理接口与签到错峰、v2.5.3 的 `usage.retention_days` 明细归档修剪（汇总另存 `usage.jsonl.pruned.gz`，analytics 仍覆盖）、v2.6.0 的实时 RPM/TPM 与面板改版、v2.6.1 的 SOCKS5 隧道与批量刷新节流。这些都不改变插件消费的端点、字段或 `X-Panel-Token` 鉴权。
   - **v2.4.4 修的是一个严重启动回归（网关侧，非插件）**：v2.4.0 引入的 `wb_realm_fallback.py` / `wb_stats_alias.py` 在 `python -m wb_proxy`（Docker 默认入口）或 `python wb_proxy.py`（脚本 / 便携版）下会二次导入出空副本（`POOL = None`），导致**所有对话接口返回 503 no usable account**。v2.4.4 用 `sys.modules.setdefault("wb_proxy", sys.modules[__name__])` 加辅助模块的 `_existing_proxy()` 修好。**跑 v2.4.0～v2.4.3 且用上述两种方式启动的实例请升级到 v2.4.4**；v2.3.5 及更早没有这两个模块，不受影响。插件这边只会表现为查询报错，无法自行区分。

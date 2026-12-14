@@ -260,6 +260,29 @@ def validate_accounts(raw: Any) -> AccountsPayload:
     return payload
 
 
+def _normalize_standalone_pool(payload: AccountsPayload, realm: str) -> AccountsPayload:
+    """Map a separate pool's snake_case view onto the WorkBuddy vocabulary.
+
+    CodeArts and Raccoon each expose their own roster with ``disabled`` /
+    ``needs_relogin`` / ``reserve_hit`` / ``disabled_models`` / ``last_error``
+    and no ``realm``. status_segments() speaks the WorkBuddy camelCase, so the
+    mapping happens once here; unknown fields are left untouched.
+    """
+    for entry in payload.get("accounts", []):
+        entry["realm"] = realm
+        if isinstance(entry.get("disabled"), bool):
+            entry["enabled"] = not entry["disabled"]
+        if entry.get("needs_relogin") is True:
+            entry["needRelogin"] = True
+        if entry.get("reserve_hit") is True:
+            entry["reserveBlocked"] = True
+        if isinstance(entry.get("disabled_models"), list):
+            entry["disabledModels"] = entry["disabled_models"]
+        if isinstance(entry.get("last_error"), str) and entry["last_error"]:
+            entry.setdefault("lastError", entry["last_error"])
+    return payload
+
+
 # Clock-skew threshold (seconds) above which the Hub-vs-local clock delta
 # is logged as a warning (see _maybe_warn_clock_skew).
 CLOCK_SKEW_WARN_SECONDS = 120
@@ -518,14 +541,23 @@ class WorkBuddyClient:
         field simply means this Hub has no such state.
         """
         raw = await self._fetch_json("get", "/codearts/accounts", "codearts-accounts")
-        payload = validate_accounts(raw)
-        for entry in payload["accounts"]:
-            entry["realm"] = "codearts"
-            if isinstance(entry.get("disabled"), bool):
-                entry["enabled"] = not entry["disabled"]
-            if entry.get("needs_relogin") is True:
-                entry["needRelogin"] = True
-        return payload
+        return _normalize_standalone_pool(validate_accounts(raw), "codearts")
+
+    async def fetch_raccoon_accounts(self) -> AccountsPayload:
+        """Raccoon (商汤小浣熊) has its own pool; /accounts?realm=all excludes it.
+
+        v2.6.1 RaccoonAccount.view() returns the same snake_case vocabulary as
+        CodeArts: ``disabled`` (not enabled), ``needs_relogin``,
+        ``reserve_hit``, ``disabled_models``, ``last_error``, and no ``realm``.
+        Its ``cooling``/``until`` pair is a zone-less wall time, so the
+        recovery instant is never derived from it. ``credits.remain`` is the
+        account's current balance in 积分; ``model_cooldowns`` is a
+        {model: seconds-left} dict, which status_segments() ignores because it
+        only understands the WorkBuddy list form — showing no model cooldown
+        is better than inventing one from a relative value.
+        """
+        raw = await self._fetch_json("get", "/raccoon/accounts", "raccoon-accounts")
+        return _normalize_standalone_pool(validate_accounts(raw), "raccoon")
 
     async def fetch_updates(self) -> Mapping[str, Any]:
         """GET /updates — the Hub's update status (read-only, never runs a check).

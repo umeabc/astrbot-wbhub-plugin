@@ -171,3 +171,8 @@ class DailyReport:
     detailed: bool = True
     # cn keeps the original template; all renders only token statistics.
     channel: str = "cn"
+    # False when the channel's usage rows carry no per-request credit figure
+    # (Raccoon). Such reports print tokens only: no 已消耗积分 line, no credit
+    # column on account/model rows, and 未归属消耗 in tokens. The BALANCE is
+    # still printed, because the pool's own roster does report credits.remain.
+    credits_reported: bool = True

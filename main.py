@@ -31,6 +31,7 @@ from .models import DailyReport
 from .reporting import (
     CHANNEL_REALMS,
     RANGE_TODAY,
+    TOKEN_ONLY_CHANNELS,
     BadRange,
     HelpRequested,
     RangeSpec,
@@ -416,12 +417,19 @@ class WorkBuddyUsagePlugin(Star):
         # (and no roster extension) with a logged warning.
         accounts_payload = None
         accounts_hub_now = None
-        accounts_endpoint = "/codearts/accounts" if channel == "hw" else "/accounts"
+        # CodeArts and Raccoon each keep their own pool behind their own
+        # endpoint; /accounts?realm=all knows nothing about them.
+        accounts_endpoint = {
+            "hw": "/codearts/accounts",
+            "rc": "/raccoon/accounts",
+        }.get(channel, "/accounts")
         try:
-            accounts_payload = (
-                await self._client.fetch_codearts_accounts() if channel == "hw"
-                else await self._client.fetch_accounts()
-            )
+            if channel == "hw":
+                accounts_payload = await self._client.fetch_codearts_accounts()
+            elif channel == "rc":
+                accounts_payload = await self._client.fetch_raccoon_accounts()
+            else:
+                accounts_payload = await self._client.fetch_accounts()
             # This Date header is both the base for the relative-seconds
             # fields (see reporting.status_segments) and the window's clock.
             accounts_hub_now = self._fresh_hub_clock()
@@ -474,10 +482,11 @@ class WorkBuddyUsagePlugin(Star):
                     if a.get("realm") == realm
                 ],
             }
-            if channel == "hw":
+            if channel in ("hw", "rc"):
                 # Hub analytics enriches only its WorkBuddy pool. Supply the
-                # CodeArts balances from its separate roster for active rows;
-                # aggregate() already adds idle accounts from the same roster.
+                # standalone pool's balances (CodeArts / Raccoon) from its own
+                # roster for active rows; aggregate() already adds idle
+                # accounts from the same roster.
                 live = {a["uid"]: a for a in accounts_payload["accounts"]}
                 payload = {
                     **payload,
@@ -529,6 +538,9 @@ class WorkBuddyUsagePlugin(Star):
             range_end=datetime.fromtimestamp(until, tz),
             detailed=spec.is_detailed,
             channel=channel,
+            # Raccoon usage rows carry no per-request credit figure, so its
+            # report prints tokens only instead of a column of zeros.
+            credits_reported=channel not in TOKEN_ONLY_CHANNELS,
         )
 
     def report_notice(self) -> str:
@@ -599,11 +611,13 @@ class WorkBuddyUsagePlugin(Star):
                 "/wb help     本帮助",
                 "",
                 "渠道：/wb <渠道> [参数]（不填渠道默认 cn）",
-                "cn：WorkBuddy 国内版；int：WorkBuddy 国际版；hw：CodeArts",
-                "all：全渠道，仅 Token 总数、累计 Token、各模型 Token；无账号明细",
+                "cn：WorkBuddy 国内版；int：WorkBuddy 国际版",
+                "hw：CodeArts；rc：商汤小浣熊（也可写 raccoon）",
+                "all：全渠道（cn+int+hw+rc），仅 Token 总数、累计 Token、各模型 Token",
+                "rc 的用法与其它渠道相同：只有 Token 与余额，上游不记录每请求积分。",
                 "累计 Token 仅不填参数 / 0 / 1 时显示。",
                 "参数：不填 / 0 / 1 / 3 / 7 / 30 / week / month / all",
-                "示例：/wb cn 0、/wb int 7、/wb hw month、/wb all 30",
+                "示例：/wb cn 0、/wb int 7、/wb hw month、/wb rc 7、/wb all 30",
                 "/wb 0 等价 /wb cn 0；/wb all 是全渠道当日，/wb all all 是全渠道全部时间。",
                 "",
                 f"统计口径：以 Hub 时钟为准，时区 {tz_name}。",
