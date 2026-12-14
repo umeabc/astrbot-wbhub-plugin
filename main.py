@@ -541,6 +541,9 @@ class WorkBuddyUsagePlugin(Star):
             # Raccoon usage rows carry no per-request credit figure, so its
             # report prints tokens only instead of a column of zeros.
             credits_reported=channel not in TOKEN_ONLY_CHANNELS,
+            # Only the standalone pools can be "not configured"; the WorkBuddy
+            # roster failing must not turn into a claim about the egress.
+            pool_unavailable=channel in ("hw", "rc") and accounts_payload is None,
         )
 
     def report_notice(self) -> str:

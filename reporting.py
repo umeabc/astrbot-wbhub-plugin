@@ -269,6 +269,7 @@ def aggregate(
     detailed: bool = True,
     channel: str = "cn",
     credits_reported: bool = True,
+    pool_unavailable: bool = False,
 ) -> DailyReport:
     """Build a DailyReport from a validated analytics payload.
 
@@ -437,6 +438,7 @@ def aggregate(
         detailed=detailed,
         channel=channel,
         credits_reported=credits_reported,
+        pool_unavailable=pool_unavailable,
     )
 
 
@@ -831,6 +833,11 @@ def format_report(report: DailyReport) -> str:
             if not report.range_label
             else "使用模型统计：区间内暂无用量"
         )
+    if report.pool_unavailable and report.total_tokens == 0 and not report.accounts:
+        # Nothing to report because the egress itself is missing: the Hub
+        # answers 503 until 小浣熊/CodeArts 出口 is enabled. Saying so beats a
+        # report that reads like a genuine zero-usage day.
+        lines.append(f"提示：{CHANNEL_TITLES[report.channel]} 出口未启用或暂不可用。")
     for w in report.warnings:
         lines.append(f"警告：{w}")
     return "\n".join(lines)

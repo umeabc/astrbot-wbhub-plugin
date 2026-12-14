@@ -91,7 +91,7 @@ tzdata>=2024.1
 
 **`/wb all` 只发一次 `realm=all` 查询**，由 Hub 侧关闭 realm 过滤后再折叠，因此天然覆盖当时存在的每个出口（含 v2.5.0 才加入的小浣熊，以及以后新增的出口），**不是**把几个渠道分别查询再相加。各渠道单独查询时按 `realm=cn/intl/codearts/raccoon` 精确过滤，互不串号。
 
-> **商汤小浣熊（`rc`）**：Hub **v2.5.0** 起新增的第四出口（`realm="raccoon"`，默认关闭），有独立账号池与 `/raccoon/accounts`，**不在 `/accounts?realm=all` 里**，所以 `cn` / `int` 的账号、余额与已删除判定不受影响。它的 usage 行**只记 Token、不记每请求积分**（Hub v2.6.1 里只有 CodeArts 实现了 `finish_credit_sample` 的积分结算），因此 `rc` 报表按 Token 出账：不打印「已消耗积分」，账号行是 `已消耗 A Token，剩余 B 积分`，模型行是 `X Token`；余额与「可用积分」照常显示，因为账号池本身报告 `credits.remain`。
+> **商汤小浣熊（`rc`）**：Hub **v2.5.0** 起新增的第四出口（`realm="raccoon"`，默认关闭），有独立账号池与 `/raccoon/accounts`，**不在 `/accounts?realm=all` 里**，所以 `cn` / `int` 的账号、余额与已删除判定不受影响。它的 usage 行**只记 Token、不记每请求积分**（Hub v2.6.1 里只有 CodeArts 实现了 `finish_credit_sample` 的积分结算），因此 `rc` 报表按 Token 出账：不打印「已消耗积分」，账号行是 `已消耗 A Token，剩余 B 积分`，模型行是 `X Token`；余额与「可用积分」照常显示，因为账号池本身报告 `credits.remain`。出口未启用或该池接口不可用时，`/wb rc` 仍会正常查询统计，并在末尾追加 `提示：商汤小浣熊 出口未启用或暂不可用。`（仅当窗口内没有任何用量时出现；有用量则不打扰）。`hw` 同理。
 
 CodeArts 自 Hub **v2.1.2** 起会记录请求积分，插件恢复显示「已消耗积分：X」、账号行「已消耗 A Token / B 积分，剩余 C 积分」与模型行「X Token / Y 积分」；宽区间显示消耗积分但不显示当前余额。旧版 Hub（≤v2.1.1）的 `credit=0` 仍显示为 0；接口没有可靠的区间记录能力标记，无法区分历史未记录与真实零消耗，因此不作启发式判断。已删除但窗口内有 Token 消耗的账号仍保留，`cn`、`int` 账号模板不变。
 

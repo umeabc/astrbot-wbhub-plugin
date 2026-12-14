@@ -153,6 +153,46 @@ class TestRaccoonReport:
         assert channel_hub.accounts_calls == []
 
 
+    async def test_unconfigured_egress_says_so_instead_of_showing_zero_usage(
+        self, channel_hub, session
+    ):
+        # Live v2.6.1 with Raccoon off: /raccoon/accounts is 503 and the realm
+        # has no rows. The report must not read like a genuine zero day.
+        channel_hub.raccoon_status = 503
+        empty = make_analytics([], [], make_stat())
+        empty["realm"] = "raccoon"
+        channel_hub.payloads["raccoon"] = empty
+        plugin = channel_plugin(channel_hub, session)
+        text = text_of(await run(plugin, "/wb rc"))
+        assert "账号：无账号" in text
+        assert "提示：商汤小浣熊 出口未启用或暂不可用。" in text
+
+    async def test_hint_is_absent_when_the_window_has_usage(
+        self, channel_hub, session
+    ):
+        # Pool down but analytics still has rows: the numbers stand on their
+        # own, so no hint (and no misleading "0 积分").
+        channel_hub.raccoon_status = 503
+        plugin = channel_plugin(channel_hub, session)
+        text = text_of(await run(plugin, "/wb rc"))
+        assert "Token：4,444" in text
+        assert "提示：" not in text
+
+    async def test_workbuddy_roster_failure_never_claims_the_egress_is_off(
+        self, channel_hub, session
+    ):
+        # Same shape as the rc case — empty window, roster down — but cn is not
+        # a standalone pool, so "出口未启用" would be a false statement.
+        channel_hub.accounts_status = 503
+        empty = make_analytics([], [], make_stat())
+        empty["realm"] = "cn"
+        channel_hub.payloads["cn"] = empty
+        plugin = channel_plugin(channel_hub, session)
+        text = text_of(await run(plugin, "/wb cn"))
+        assert "账号：无账号" in text
+        assert "提示：" not in text
+
+
 class TestAllChannelIncludesRaccoon:
     async def test_all_totals_are_the_union_of_every_channel(self, channel_hub, session):
         plugin = channel_plugin(channel_hub, session)
