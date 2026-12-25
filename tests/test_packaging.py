@@ -11,6 +11,7 @@ import pathlib
 
 _ROOT = pathlib.Path(__file__).resolve().parents[1]
 _MOVED_HEADINGS = ("## 安装", "## 配置", "## 安全", "## 实现要点", "## 测试", "## 兼容性")
+_MOVED_USAGE_DETAILS = ("### 账号状态词表", "### 网关更新提示", "网关更新提示（")
 
 
 def test_gitattributes_excludes_brief_md_from_git_archive():
@@ -25,8 +26,11 @@ def test_readme_keeps_usage_only_and_links_brief_md():
     assert "brief.md" in readme
     # GitHub-renderable link (README is also read inside AstrBot from the zip).
     assert "https://github.com/umeabc/astrbot-wbhub-plugin/blob/main/brief.md" in readme
-    for heading in _MOVED_HEADINGS:
+    for heading in _MOVED_HEADINGS + _MOVED_USAGE_DETAILS:
         assert heading not in readme, f"{heading} should live in brief.md, not README.md"
+    # Quick-reference README only: no long tables of status strings or sample walls.
+    assert len(readme) < 2500
+    assert readme.count("\n") < 70
 
 
 def test_brief_md_holds_moved_content_when_present_in_repo():
@@ -35,7 +39,8 @@ def test_brief_md_holds_moved_content_when_present_in_repo():
         # Expected inside the packaged plugin zip: brief.md was export-ignored.
         return
     brief = brief_path.read_text(encoding="utf-8")
-    for heading in ("## 安装", "## 配置", "## 安全", "## 实现要点", "## 兼容性"):
+    for heading in ("## 安装", "## 配置", "## 安全", "## 实现要点", "## 兼容性",
+                    "## 详细用法与输出说明", "### 账号状态词表", "网关更新提示（"):
         assert heading in brief, f"{heading} missing from brief.md"
     assert "## 用法" not in brief
     assert "v2.8.7" in brief
