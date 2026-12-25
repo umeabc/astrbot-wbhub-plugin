@@ -482,8 +482,9 @@ def status_segments(
     include_live_state=False drops every segment that carries a *recovery
     time* — upstream risk control (11140), breaker, degrade, account
     cooldown, per-model 429 / 6004 quota — plus the "近期429" history
-    fallback. Structural facts stay: expired credential, disabled/banned, the three
-    stop flags, disabled models and the failure streak. Wider /wb windows
+    fallback. Structural facts stay: revoked/expired credential, non-renewable
+    credential, disabled/banned, the three stop flags, credit-guard states,
+    disabled models and the failure streak. Wider /wb windows
     use that: a month of usage should not be decorated with a cooldown that
     expires in ten minutes.
 
@@ -513,12 +514,24 @@ def status_segments(
         return _fmt_rel_time(n, base, tz)
 
     segments: list[str] = []
-    # 1. credential expired → 凭证过期，需重新登录 (no time). v1.7.19 sends
-    #    tokenExpired and needRelogin as the same condition; treat them as ONE
-    #    condition and never emit two segments. An expired credential makes
-    #    the account unusable regardless of the enabled flag.
-    if account.get("tokenExpired") is True or account.get("needRelogin") is True:
+    # 1. credential state (no time). Hub v2.8.3 distinguishes an upstream-
+    #    confirmed revocation (refreshRevocationConfirmed=True, non-API-key)
+    #    from a plain expiry: upstream's badge is "会话已吊销" and outranks
+    #    tokenExpired. Older Hubs omit the field → unchanged behaviour.
+    revoked = (
+        account.get("refreshRevocationConfirmed") is True
+        and not account.get("apiKey")
+    )
+    expired = account.get("tokenExpired") is True or account.get("needRelogin") is True
+    if revoked:
+        segments.append("会话已吊销，需重新授权")
+    elif expired:
         segments.append("凭证过期，需重新登录")
+    elif account.get("nonRenewable") is True and not account.get("apiKey"):
+        # Hub v2.3.3+ / v2.8.7 badge "不可续期": no usable refresh token, so
+        # the current access token cannot be renewed once it expires. Skip
+        # when expiry/revocation above already tells the user to re-login.
+        segments.append("不可续期")
     # 2. Persistent ban / enabled=false (no time). A ban need not disable
     #    the enabled flag; when both apply, show the more specific blocker.
     banned = account.get("accountBanned") is True
@@ -565,9 +578,19 @@ def status_segments(
                 continue
             label = "额度用满" if "cappedAt" in entry else "被429"
             segments.append(f"{model}{label}，{t} 恢复")
-    # 8-10. boolean guards (no time)
+    # 8-10. boolean guards (no time). Hub v2.7.0 creditGuardState mirrors the
+    # upstream panel badges: stale -> 余额失效, blocked -> 暂停付费 (skipped
+    # when reserveBlocked already says 保留积分停单, same as dashboard.html),
+    # existing_only -> 仅续聊. "normal"/absent/other emit nothing.
     if account.get("reserveBlocked") is True:
         segments.append("保留积分停单")
+    guard_state = account.get("creditGuardState")
+    if guard_state == "stale":
+        segments.append("余额失效")
+    elif guard_state == "blocked" and account.get("reserveBlocked") is not True:
+        segments.append("暂停付费")
+    elif guard_state == "existing_only":
+        segments.append("仅续聊")
     if account.get("dailyLimitBlocked") is True:
         segments.append("当日限额停单")
     if account.get("creditLimitReached") is True:

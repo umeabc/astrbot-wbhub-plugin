@@ -78,8 +78,73 @@ def test_account_v287_public_additions_pass_and_keep_status_stable():
     parsed = validate_accounts(raw)
     assert len(parsed["accounts"]) == 2
     seg_revoked = status_segments(parsed["accounts"][0], "Asia/Shanghai", None, True)
-    assert seg_revoked == "凭证过期，需重新登录"
+    assert seg_revoked == "会话已吊销，需重新授权"
     assert status_segments(parsed["accounts"][1], "Asia/Shanghai", None, True) == ""
+
+
+@pytest.mark.parametrize("api_key", [False, True])
+def test_revocation_badge_requires_non_api_key(api_key):
+    # Mirrors upstream hasConfirmedRevocation(a): !!a && !a.apiKey && confirmed === true.
+    acct = {
+        "uid": "u", "enabled": True, "apiKey": api_key,
+        "refreshRevocationConfirmed": True,
+    }
+    seg = status_segments(acct, "Asia/Shanghai", None, True)
+    if api_key:
+        assert "会话已吊销" not in seg
+    else:
+        assert seg == "会话已吊销，需重新授权"
+
+
+def test_revocation_outranks_token_expired_and_stays_in_wide_windows():
+    acct = {
+        "uid": "u", "enabled": True,
+        "refreshRevocationConfirmed": True,
+        "tokenExpired": True, "needRelogin": True,
+        "nonRenewable": True,
+    }
+    for include_live in (True, False):
+        assert status_segments(acct, "Asia/Shanghai", None, include_live) == "会话已吊销，需重新授权"
+    # Strict boolean check: truthy string must not trigger the badge.
+    assert "会话已吊销" not in status_segments(
+        {"refreshRevocationConfirmed": "true"}, "Asia/Shanghai", None, True
+    )
+
+
+@pytest.mark.parametrize("non_renewable, expected", [
+    ({}, ""),
+    ({"nonRenewable": True}, "不可续期"),
+    ({"nonRenewable": True, "apiKey": True}, ""),
+    ({"nonRenewable": True, "tokenExpired": True}, "凭证过期，需重新登录"),
+    ({"nonRenewable": True, "needRelogin": True}, "凭证过期，需重新登录"),
+    ({"nonRenewable": False}, ""),
+])
+def test_non_renewable_badge(non_renewable, expected):
+    acct = {"uid": "u", "enabled": True, **non_renewable}
+    assert status_segments(acct, "Asia/Shanghai", None, False) == expected
+
+
+@pytest.mark.parametrize("guard_state, reserve_blocked, expected", [
+    ("normal", False, ""),
+    ("stale", False, "余额失效"),
+    ("blocked", False, "暂停付费"),
+    ("existing_only", False, "仅续聊"),
+    ("unknown_future_state", False, ""),
+    (None, False, ""),
+])
+def test_credit_guard_state_labels(guard_state, reserve_blocked, expected):
+    acct = {"uid": "u", "enabled": True, "creditGuardState": guard_state}
+    # Both detailed and wide windows show credit-guard states (no recovery time).
+    assert status_segments(acct, "Asia/Shanghai", None, False) == expected
+    assert status_segments(acct, "Asia/Shanghai", None, True) == expected
+
+
+def test_credit_guard_blocked_not_duplicated_with_reserve_blocked():
+    acct = {
+        "uid": "u", "enabled": True,
+        "creditGuardState": "blocked", "reserveBlocked": True,
+    }
+    assert status_segments(acct, "Asia/Shanghai", None, True) == "保留积分停单"
 
 
 def test_raccoon_v287_hourly_fields_and_session_cap_normalization():
