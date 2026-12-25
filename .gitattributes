@@ -1,3 +1,5 @@
 # normalise line endings; keep the working tree LF on every platform
 * text=auto eol=lf
 *.zip binary
+# brief.md lives on GitHub only, never inside the packaged plugin zip
+brief.md export-ignore

@@ -546,7 +546,7 @@ class WorkBuddyClient:
     async def fetch_raccoon_accounts(self) -> AccountsPayload:
         """Raccoon (商汤小浣熊) has its own pool; /accounts?realm=all excludes it.
 
-        v2.6.1 RaccoonAccount.view() returns the same snake_case vocabulary as
+        RaccoonAccount.view() (v2.5.0–v2.8.7; v2.7.9 adds hourly_limit/hourly_used, ignored) returns the same snake_case vocabulary as
         CodeArts: ``disabled`` (not enabled), ``needs_relogin``,
         ``reserve_hit``, ``disabled_models``, ``last_error``, and no ``realm``.
         Its ``cooling``/``until`` pair is a zone-less wall time, so the
